@@ -19,20 +19,6 @@
     touch-action: none;
     cursor: crosshair;
   }
-  #word {
-    position: fixed;
-    left: 50%; top: 50%;
-    transform: translate(-50%, -50%);
-    font-family: "標楷體", "DFKai-SB", "BiauKai", "KaiTi", serif;
-    font-size: min(12vw, 18vh);
-    letter-spacing: 0.18em;
-    color: rgb(60, 50, 40);
-    opacity: 0;
-    pointer-events: none;
-    user-select: none;
-    white-space: nowrap;
-    transition: opacity 2s ease;
-  }
   #bar {
     position: fixed;
     left: 50%; bottom: max(14px, env(safe-area-inset-bottom));
@@ -123,7 +109,6 @@
 </head>
 <body>
 <canvas id="c"></canvas>
-<div id="word">你是誰</div>
 <div id="bar">
   <button class="sw sel" data-c="#1a1a1a" style="background:#1a1a1a" aria-label="黑墨"></button>
   <button class="sw" data-c="#1f3a5f" style="background:#1f3a5f" aria-label="深藍"></button>
@@ -141,7 +126,6 @@
 'use strict';
 
 var canvas = document.getElementById('c');
-var wordEl = document.getElementById('word');
 
 var isMobile = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) || ('ontouchstart' in window && Math.min(screen.width, screen.height) < 800);
 
@@ -155,10 +139,7 @@ var config = {
   CURL: 18,
   SPLAT_RADIUS: 0.0032,
   INK_STRENGTH: 1.25,
-  AUTO_IDLE_MS: 10000,
-  WORD_DELAY_MS: 5000,
-  WORD_HOLD_MS: 6000,
-  WORD_OPACITY: 0.12
+  AUTO_IDLE_MS: 10000
 };
 
 var PALETTE = ['#1a1a1a', '#1f3a5f', '#b23a2e', '#4a5d3a'];
@@ -248,34 +229,10 @@ var ctx = getWebGLContext(canvas);
 function noteUserInteractionStart() {
   lastUserInteraction = performance.now();
   anyPointerDown = true;
-  cancelWord(true);
 }
 function noteUserInteractionEnd() {
   lastUserInteraction = performance.now();
   anyPointerDown = false;
-  scheduleWord();
-}
-
-/* 隱藏文字「你是誰」 */
-var wordTimer = null, wordHoldTimer = null;
-function scheduleWord() {
-  clearTimeout(wordTimer);
-  wordTimer = setTimeout(showWord, config.WORD_DELAY_MS);
-}
-function showWord() {
-  wordEl.style.transition = 'opacity 2s ease';
-  wordEl.style.opacity = config.WORD_OPACITY;
-  clearTimeout(wordHoldTimer);
-  wordHoldTimer = setTimeout(function () {
-    wordEl.style.transition = 'opacity 3s ease';
-    wordEl.style.opacity = 0;
-  }, 2000 + config.WORD_HOLD_MS);
-}
-function cancelWord(fast) {
-  clearTimeout(wordTimer);
-  clearTimeout(wordHoldTimer);
-  if (fast) wordEl.style.transition = 'opacity 0.4s ease';
-  wordEl.style.opacity = 0;
 }
 
 /* ============================ 控制列 ============================ */
@@ -984,6 +941,71 @@ function runCanvas2D() {
   requestAnimationFrame(frame);
 }
 
+})();
+</script>
+
+<!-- ════════════════════════════════════════════════════════════════
+     惡搞彩蛋：「你是給」
+     觸發：使用者在畫布上「連續拖曳 3 秒以上」
+     效果：文字由 48pt 放大至 120pt 同時淡入，停留後淡出
+     限制：每次載入頁面只觸發一次（重新整理後才會再出現）
+     ※ 要停用此功能：把這整個 <script> 區塊註解掉即可，
+       不影響其他任何功能。
+     ════════════════════════════════════════════════════════════════ -->
+<script>
+(function () {
+  'use strict';
+
+  var DRAG_SECONDS = 3;        // 需要連續拖曳的秒數
+  var FROM_PT = 48, TO_PT = 120; // 起始 / 放大後字級
+  var PEAK_OPACITY = 0.45;     // 最深時的不透明度（比原本深，惡搞用）
+
+  var el = document.createElement('div');
+  el.textContent = '你是給';
+  el.style.cssText =
+    'position:fixed;left:50%;top:50%;' +
+    'font-family:"標楷體","DFKai-SB","BiauKai","KaiTi",serif;' +
+    'font-size:' + TO_PT + 'pt;letter-spacing:0.18em;' +
+    'color:rgb(50,40,28);opacity:0;' +
+    'pointer-events:none;user-select:none;white-space:nowrap;' +
+    'transform:translate(-50%,-50%) scale(' + (FROM_PT / TO_PT) + ');';
+  document.body.appendChild(el);
+
+  var fired = false;          // 本次載入是否已觸發過
+  var downAt = 0, moved = 0, lastX = 0, lastY = 0, dragging = false;
+  var canvas = document.getElementById('c');
+
+  canvas.addEventListener('pointerdown', function (e) {
+    dragging = true;
+    downAt = performance.now();
+    moved = 0;
+    lastX = e.clientX; lastY = e.clientY;
+  });
+
+  canvas.addEventListener('pointermove', function (e) {
+    if (!dragging || fired) return;
+    moved += Math.abs(e.clientX - lastX) + Math.abs(e.clientY - lastY);
+    lastX = e.clientX; lastY = e.clientY;
+    // 真的有在拖（累積位移夠多），且按住超過指定秒數
+    if (moved > 60 && performance.now() - downAt >= DRAG_SECONDS * 1000)
+      trigger();
+  });
+
+  function endDrag() { dragging = false; }
+  canvas.addEventListener('pointerup', endDrag);
+  canvas.addEventListener('pointercancel', endDrag);
+
+  function trigger() {
+    fired = true;
+    var small = 'translate(-50%,-50%) scale(' + (FROM_PT / TO_PT) + ')';
+    var big = 'translate(-50%,-50%) scale(1)';
+    el.animate([
+      { opacity: 0, transform: small },
+      { opacity: PEAK_OPACITY, transform: big, offset: 0.45 },
+      { opacity: PEAK_OPACITY, transform: big, offset: 0.7 },
+      { opacity: 0, transform: big }
+    ], { duration: 4000, easing: 'ease-in-out' });
+  }
 })();
 </script>
 </body>
